@@ -51,6 +51,18 @@ def api_validation_error(error):
     }, status.HTTP_400_BAD_REQUEST
 
 
+@api.errorhandler(RecursionError)
+def api_recursion_error(_error):
+    """Handles JSON nested too deeply to parse with 400_BAD_REQUEST"""
+    message = "Request body is nested too deeply"
+    app.logger.warning(message)
+    return {
+        "status": status.HTTP_400_BAD_REQUEST,
+        "error": "Bad Request",
+        "message": message,
+    }, status.HTTP_400_BAD_REQUEST
+
+
 @api.errorhandler(HTTPException)
 def api_http_error(error):
     """Handles HTTP errors (404, 405, 409, 415, ...) raised in /api requests"""
