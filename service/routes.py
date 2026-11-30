@@ -364,8 +364,8 @@ class ItemResource(Resource):
         app.logger.info("Request to delete item %s from wishlist %s", item_id, wishlist_id)
 
         # Match both IDs so an item belonging to another wishlist cannot be deleted.
-        item = Item.query.filter_by(id=item_id, wishlist_id=wishlist_id).first()
-        if item is not None:
+        item = Item.find(item_id)
+        if item is not None and item.wishlist_id == wishlist_id:
             item.delete()
             app.logger.info("Item %s deleted from wishlist %s; returning 204 No Content", item_id, wishlist_id)
         else:
