@@ -399,10 +399,11 @@ the Admin UI. The Tekton BDD task will run the feature scenarios after deploymen
 
 The CD pipeline runs on OpenShift and lives in `.tekton/`. It starts by cloning the repo into a shared workspace; each later task (lint, test, build, deploy, BDD) reads the source from there.
 
-Log in to your OpenShift cluster with `oc login`, then create the workspace and the pipeline:
+Log in to your OpenShift cluster with `oc login`, then create the workspace, the custom tasks, and the pipeline:
 
 ```bash
 oc apply -f .tekton/workspace.yaml
+oc apply -f .tekton/tasks.yaml
 oc apply -f .tekton/pipeline.yaml
 ```
 
@@ -417,11 +418,17 @@ tkn pipeline start cd-pipeline \
 
 Add `-p GIT_REF=<branch>` to clone a different branch. The `clone` task uses the `git-clone` Task that OpenShift Pipelines installs in the `openshift-pipelines` namespace.
 
+| Task | Runs after | What it does |
+|------|------------|--------------|
+| `clone` | - | Clones the repo into the shared workspace |
+| `lint` | `clone` | Runs the same flake8 and pylint checks as CI (custom Task in `tasks.yaml`) |
+
 ## Project Structure
 
 ```text
 .tekton/                   - Tekton CD pipeline for OpenShift
 ├── pipeline.yaml          - cd-pipeline and its tasks
+├── tasks.yaml             - custom Tasks used by the pipeline (lint)
 └── workspace.yaml         - shared PVC workspace for the pipeline
 
 Dockerfile                 - production image for the service
