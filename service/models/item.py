@@ -2,7 +2,13 @@
 Item Model
 """
 
-from .persistent_base import db, PersistentBase, DataValidationError
+from .persistent_base import (
+    db,
+    PersistentBase,
+    DataValidationError,
+    validate_integer,
+    validate_string,
+)
 
 
 class Item(db.Model, PersistentBase):
@@ -51,28 +57,19 @@ class Item(db.Model, PersistentBase):
         if not isinstance(data, dict):
             raise DataValidationError("Invalid Item: request body must be a JSON object")
         try:
-            product_id = data["product_id"]
-            if isinstance(product_id, bool) or not isinstance(product_id, int):
-                raise DataValidationError(
-                    "Invalid Item: product_id must be an integer"
-                )
+            product_id = validate_integer("product_id", data["product_id"])
             if "quantity" not in data and default_quantity is not None:
                 quantity = default_quantity
             else:
                 quantity = data["quantity"]
-            if isinstance(quantity, bool) or not isinstance(quantity, int):
-                raise DataValidationError(
-                    "Invalid type for integer [quantity]: " + str(type(quantity))
-                )
+            validate_integer("quantity", quantity)
             if quantity < 1:
                 raise DataValidationError(
                     "Invalid value for [quantity]: must be at least 1"
                 )
             note = data.get("note")  # optional field
-            if note is not None and (not isinstance(note, str) or len(note) > 256):
-                raise DataValidationError(
-                    "Invalid Item: note must be null or a string of at most 256 characters"
-                )
+            if note is not None:
+                validate_string("note", note, 256)
             self.wishlist_id = data.get("wishlist_id", self.wishlist_id)
             self.product_id = product_id
             self.quantity = quantity
