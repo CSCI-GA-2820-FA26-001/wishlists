@@ -103,6 +103,12 @@ class TestYourResourceService(TestCase):
         self.assertEqual(response.content_type, "application/json")
         self.assertEqual(response.get_json(), {"status": "OK"})
 
+    def test_api_docs(self):
+        """It should serve the Swagger docs at /apidocs/"""
+        response = self.client.get("/apidocs/")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIn(b"swagger", response.data.lower())
+
     def test_old_urls_are_not_the_api(self):
         """It should not serve the REST API outside the /api prefix"""
         response = self.client.get("/wishlists")

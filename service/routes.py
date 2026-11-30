@@ -60,7 +60,7 @@ api = Api(
     description="This is the Wishlist service for managing customer wishlists and the products saved in them.",
     default="wishlists",
     default_label="Wishlist operations",
-    doc="/apidocs",  # default would be "/"
+    doc="/apidocs/",  # default would be "/"
     prefix="/api",
 )
 

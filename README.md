@@ -44,12 +44,13 @@ Deleting a wishlist also deletes all of its items.
 
 ## API Endpoints
 
-The REST API is served by [Flask-RESTX](https://flask-restx.readthedocs.io/) under the `/api` prefix. The admin UI (`/`) and the health check (`/health`) are outside it.
+The REST API is served by [Flask-RESTX](https://flask-restx.readthedocs.io/) under the `/api` prefix. The admin UI (`/`), the health check (`/health`) and the Swagger docs (`/apidocs/`) are outside it.
 
 | Method   | URL                                   | Description                               | Success          |
 | -------- | ------------------------------------- | ----------------------------------------- | ---------------- |
 | `GET`    | `/`                                   | Admin UI (HTML page)                      | `200 OK`         |
 | `GET`    | `/health`                             | Service health status                     | `200 OK`         |
+| `GET`    | `/apidocs/`                           | Swagger API documentation (HTML page)     | `200 OK`         |
 | `POST`   | `/api/wishlists`                      | Create a wishlist                         | `201 Created`    |
 | `GET`    | `/api/wishlists`                      | List or filter wishlists                  | `200 OK`         |
 | `GET`    | `/api/wishlists/<id>`                 | Read a wishlist and its items             | `200 OK`         |
