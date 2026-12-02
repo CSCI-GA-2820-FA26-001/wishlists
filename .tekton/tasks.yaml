@@ -1,0 +1,40 @@
+# Custom Tekton Tasks used by .tekton/pipeline.yaml.
+# Apply with: oc apply -f .tekton/tasks.yaml
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: lint
+spec:
+  description: Runs the same flake8 and pylint checks as the CI workflow on the cloned source
+  workspaces:
+    - name: source
+      description: Workspace that holds the cloned repository
+  params:
+    - name: IMAGE
+      type: string
+      description: Python image used to run the checks
+      default: docker.io/library/python:3.12-slim
+  steps:
+    - name: flake8-and-pylint
+      image: $(params.IMAGE)
+      workingDir: $(workspaces.source.path)
+      env:
+        # OpenShift runs steps as a random non-root user, so install into $HOME
+        - name: PIP_DISABLE_PIP_VERSION_CHECK
+          value: "1"
+      script: |
+        #!/bin/bash
+        set -e
+        export PATH="$HOME/.local/bin:$PATH"
+
+        echo "***** Installing dependencies *****"
+        python -m pip install --user --quiet pipenv
+        pipenv requirements --dev > /tmp/requirements.txt
+        python -m pip install --user --quiet -r /tmp/requirements.txt
+
+        echo "***** Running flake8 *****"
+        flake8 service tests --count --select=E9,F63,F7,F82 --show-source --statistics
+        flake8 service tests --count --max-complexity=10 --max-line-length=127 --statistics
+
+        echo "***** Running pylint *****"
+        pylint service tests --max-line-length=127
