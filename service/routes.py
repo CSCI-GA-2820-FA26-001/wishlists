@@ -128,11 +128,9 @@ wishlist_model = api.inherit(
 error_model = api.model(
     "Error",
     {
-        "status": fields.Integer(description="The HTTP status code", example=404),
-        "error": fields.String(description="The name of the error", example="Not Found"),
-        "message": fields.String(
-            description="What went wrong", example="404 Not Found: Wishlist with id '1' was not found"
-        ),
+        "status": fields.Integer(description="The HTTP status code (the same as the response code)"),
+        "error": fields.String(description="The name of the error, e.g. Not Found"),
+        "message": fields.String(description="What went wrong"),
     },
 )
 
