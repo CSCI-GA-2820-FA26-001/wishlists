@@ -18,7 +18,7 @@
 TestWishList API Service Test Suite
 """
 
-# pylint: disable=duplicate-code
+# pylint: disable=duplicate-code,too-many-lines
 import os
 import logging
 from unittest import TestCase
@@ -490,6 +490,17 @@ class TestYourResourceService(TestCase):
         self.assertEqual(Item.find(other_item_id).serialize(), other_original)
         self.assertIsNotNone(WishList.find(wishlist_id))
         self.assertIsNotNone(WishList.find(other_wishlist_id))
+
+    def test_update_wishlist_item_requires_json(self):
+        """It should return 415 when the item update is not JSON"""
+        wishlist_id, item_id = self._create_item_for_update("Not JSON")
+        response = self.client.put(
+            f"/api/wishlists/{wishlist_id}/items/{item_id}",
+            data="product_id=2001",
+            content_type="text/plain",
+        )
+        self.assertEqual(response.status_code, status.HTTP_415_UNSUPPORTED_MEDIA_TYPE)
+        self.assertEqual(response.get_json()["status"], status.HTTP_415_UNSUPPORTED_MEDIA_TYPE)
 
     def test_update_wishlist_item_invalid_data(self):
         """It should return JSON 400 for invalid fields without changing stored data"""
