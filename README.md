@@ -397,38 +397,72 @@ the Admin UI. The Tekton BDD task will run the feature scenarios after deploymen
 
 ## CD Pipeline (Tekton)
 
-The CD pipeline runs on OpenShift and lives in `.tekton/`. It starts by cloning the repo into a shared workspace; each later task (lint, test, build, deploy, BDD) reads the source from there.
+The pipeline clones the source into a shared workspace, runs lint and unit tests
+in parallel, then builds and pushes the service image after both checks pass.
+The build uses OpenShift's installed `buildah` Task through the cluster resolver.
+Its `source` workspace is the same `pipeline-workspace` used by clone and the checks.
 
-Log in to your OpenShift cluster with `oc login`, then create the workspace, the custom tasks, and the pipeline:
+Log in with `oc login` and select your Sandbox project with `oc project PROJECT_NAME`
+(replace `PROJECT_NAME` with your namespace). Then create the workspace, the
+custom tasks, the image stream, and the pipeline:
 
 ```bash
 oc apply -f .tekton/workspace.yaml
 oc apply -f .tekton/tasks.yaml
+oc create imagestream wishlists --dry-run=client -o yaml | oc apply -f -
 oc apply -f .tekton/pipeline.yaml
 ```
 
-Start a run for `master` and follow its logs:
+The cluster must provide `git-clone` and `buildah` Tasks in `openshift-pipelines`.
+The `pipeline` service account needs permission to run these Tasks and push images
+to the namespace's registry repository.
+
+Run these commands from the checked-out revision to build. `IMAGE` is required;
+use the internal registry and a revision tag for the destination:
 
 ```bash
+OPENSHIFT_NAMESPACE="$(oc project -q)"
+IMAGE_TAG="$(git rev-parse HEAD)"
+IMAGE="image-registry.openshift-image-registry.svc:5000/$OPENSHIFT_NAMESPACE/wishlists:$IMAGE_TAG"
+
 tkn pipeline start cd-pipeline \
   -p GIT_REPO=https://github.com/CSCI-GA-2820-FA26-001/wishlists.git \
+  -p GIT_REF="$IMAGE_TAG" \
+  -p IMAGE="$IMAGE" \
   -w name=pipeline-workspace,claimName=pipeline-pvc \
+  -s pipeline \
   --showlog
 ```
 
-Add `-p GIT_REF=<branch>` to clone a different branch. The `clone` task uses the `git-clone` Task that OpenShift Pipelines installs in the `openshift-pipelines` namespace.
+`GIT_REF` must be available on GitHub. Use the same revision for the source and its
+image tag. The build uses the repository's `Dockerfile` and root build context,
+with the `vfs` storage driver, TLS verification enabled, and image push enabled.
 
 | Task | Runs after | What it does |
 |------|------------|--------------|
 | `clone` | - | Clones the repo into the shared workspace |
-| `lint` | `clone` | Runs the same flake8 and pylint checks as CI (custom Task in `tasks.yaml`) |
+| `lint` | `clone` | Runs the same flake8 and pylint checks as CI |
+| `unit-test` | `clone` | Runs pytest against pod-local PostgreSQL with at least 95% coverage |
+| `build` | `lint`, `unit-test` | Builds and pushes the image using the installed Buildah Task |
+
+The PipelineRun exposes `IMAGE_URL` and `IMAGE_DIGEST` from Buildah. After a
+successful run, record these results and verify the registry reference:
+
+```bash
+tkn pipelinerun describe <pipeline-run-name>
+oc get istag "wishlists:$IMAGE_TAG" -o jsonpath='{.image.dockerImageReference}{"\n"}'
+```
+
+The registry digest must match `IMAGE_DIGEST`. If lint or unit tests fail, the
+PipelineRun must fail and the build task must not run. Building the image does
+not deploy it; deployment and BDD are later pipeline tasks.
 
 ## Project Structure
 
 ```text
 .tekton/                   - Tekton CD pipeline for OpenShift
 ├── pipeline.yaml          - cd-pipeline and its tasks
-├── tasks.yaml             - custom Tasks used by the pipeline (lint)
+├── tasks.yaml             - custom Tasks used by the pipeline (lint, unit-test)
 └── workspace.yaml         - shared PVC workspace for the pipeline
 
 Dockerfile                 - production image for the service
