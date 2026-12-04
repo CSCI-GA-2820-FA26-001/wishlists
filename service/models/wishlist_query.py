@@ -1,6 +1,6 @@
 """Query input model for listing WishLists."""
 
-from .persistent_base import DataValidationError
+from .persistent_base import DataValidationError, validate_integer
 from .wishlist import WishList
 
 
@@ -18,9 +18,10 @@ class WishListQuery:
             raise DataValidationError("Only one customer_id filter is supported")
         if customer_ids:
             try:
-                self.customer_id = int(customer_ids[0])
+                value = int(customer_ids[0])
             except ValueError as error:
                 raise DataValidationError("customer_id must be an integer") from error
+            self.customer_id = validate_integer("customer_id", value)
         return self
 
     def find(self):

@@ -34,6 +34,38 @@ class DataValidationError(Exception):
 ######################################################################
 #  P E R S I S T E N T   B A S E   M O D E L
 ######################################################################
+# The largest and smallest values a PostgreSQL INTEGER column can hold
+MAX_INTEGER = 2147483647
+MIN_INTEGER = -2147483648
+
+
+def validate_integer(field: str, value) -> int:
+    """Return value if it is an integer the database can store, or raise DataValidationError"""
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise DataValidationError(f"Invalid type for integer [{field}]: {type(value)}")
+    if not MIN_INTEGER <= value <= MAX_INTEGER:
+        raise DataValidationError(
+            f"Invalid value for [{field}]: must be between {MIN_INTEGER} and {MAX_INTEGER}"
+        )
+    return value
+
+
+def validate_string(field: str, value, max_length: int) -> str:
+    """Return value if it is a string the database can store, or raise DataValidationError"""
+    if not isinstance(value, str):
+        raise DataValidationError(f"Invalid type for string [{field}]: {type(value)}")
+    if len(value) > max_length:
+        raise DataValidationError(
+            f"Invalid value for [{field}]: must be at most {max_length} characters"
+        )
+    # PostgreSQL text cannot hold NUL characters or unpaired surrogates
+    if any(char == "\0" or "\ud800" <= char <= "\udfff" for char in value):
+        raise DataValidationError(
+            f"Invalid value for [{field}]: contains characters that cannot be stored"
+        )
+    return value
+
+
 class PersistentBase:
     """Base class added persistent methods"""
 
@@ -99,5 +131,8 @@ class PersistentBase:
     def find(cls, by_id):
         """Finds a record by it's ID"""
         logger.info("Processing lookup for id %s ...", by_id)
+        # No record can have an id the database is unable to store
+        if not MIN_INTEGER <= by_id <= MAX_INTEGER:
+            return None
         # pylint: disable=no-member
         return cls.query.session.get(cls, by_id)

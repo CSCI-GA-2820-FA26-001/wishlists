@@ -2,7 +2,13 @@
 WishList Model
 """
 
-from .persistent_base import db, PersistentBase, DataValidationError
+from .persistent_base import (
+    db,
+    PersistentBase,
+    DataValidationError,
+    validate_integer,
+    validate_string,
+)
 
 
 class WishList(db.Model, PersistentBase):
@@ -71,28 +77,18 @@ class WishList(db.Model, PersistentBase):
         Items are ignored here; they are managed through the item endpoints
         """
         try:
-            name = data["name"]
-            if not isinstance(name, str):
-                raise DataValidationError(
-                    "Invalid type for string [name]: " + str(type(name))
-                )
+            name = validate_string("name", data["name"], 64)
             if not name:
                 raise DataValidationError("Invalid value for [name]: must not be empty")
-            customer_id = data["customer_id"]
-            if isinstance(customer_id, bool) or not isinstance(customer_id, int):
-                raise DataValidationError(
-                    "Invalid type for integer [customer_id]: " + str(type(customer_id))
-                )
+            customer_id = validate_integer("customer_id", data["customer_id"])
             # A WishList that already belongs to a customer cannot change owner
             if self.customer_id is not None and customer_id != self.customer_id:
                 raise DataValidationError(
                     "customer_id of a Wishlist cannot be changed"
                 )
             note = data.get("note")  # optional field
-            if note is not None and not isinstance(note, str):
-                raise DataValidationError(
-                    "Invalid type for string [note]: " + str(type(note))
-                )
+            if note is not None:
+                validate_string("note", note, 256)
             self.name = name
             self.customer_id = customer_id
             self.note = note
