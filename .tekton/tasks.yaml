@@ -38,3 +38,78 @@ spec:
 
         echo "***** Running pylint *****"
         pylint service tests --max-line-length=127
+---
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: unit-test
+spec:
+  description: Runs pytest against a temporary PostgreSQL database and requires 95% coverage
+  workspaces:
+    - name: source
+      description: Workspace that holds the cloned repository
+      readOnly: true
+  params:
+    - name: IMAGE
+      type: string
+      description: Python image used to run the tests
+      default: docker.io/library/python:3.12-slim
+  sidecars:
+    - name: postgres
+      image: docker.io/library/postgres:16
+      args: ["postgres", "-c", "listen_addresses=127.0.0.1"]
+      env:
+        - name: PGDATA
+          value: /tmp/pgdata
+        - name: POSTGRES_DB
+          value: testdb
+        # This ephemeral database only accepts TCP connections from the TaskRun pod.
+        - name: POSTGRES_HOST_AUTH_METHOD
+          value: trust
+  steps:
+    - name: pytest
+      image: $(params.IMAGE)
+      workingDir: $(workspaces.source.path)
+      env:
+        - name: DATABASE_URI
+          value: postgresql+psycopg://postgres@127.0.0.1:5432/testdb
+        - name: RETRY_COUNT
+          value: "1"
+        - name: PIP_DISABLE_PIP_VERSION_CHECK
+          value: "1"
+        - name: PYTHONDONTWRITEBYTECODE
+          value: "1"
+      script: |
+        #!/bin/bash
+        set -e
+        HOME="$(mktemp -d)"
+        export HOME
+        export PATH="$HOME/.local/bin:$PATH"
+        export COVERAGE_FILE="$HOME/.coverage"
+
+        echo "***** Installing dependencies *****"
+        python -m pip install --user --quiet pipenv
+        pipenv requirements --dev --hash > "$HOME/requirements.txt"
+        python -m pip install --user --quiet --require-hashes -r "$HOME/requirements.txt"
+
+        echo "***** Waiting for PostgreSQL *****"
+        python - <<'PY'
+        import os
+        import time
+
+        import psycopg
+
+        dsn = os.environ["DATABASE_URI"].replace("postgresql+psycopg://", "postgresql://", 1)
+        for attempt in range(30):
+            try:
+                with psycopg.connect(dsn, connect_timeout=2) as connection:
+                    connection.execute("SELECT 1")
+                break
+            except psycopg.OperationalError:
+                if attempt == 29:
+                    raise SystemExit("PostgreSQL test database did not become ready")
+                time.sleep(1)
+        PY
+
+        echo "***** Running unit tests *****"
+        exec pytest --pspec --cov=service --cov-fail-under=95 --disable-warnings -p no:cacheprovider
