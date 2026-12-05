@@ -5,7 +5,7 @@ kind: Pipeline
 metadata:
   name: cd-pipeline
 spec:
-  description: Clones the wishlists repo into a shared workspace for the tasks that follow
+  description: Clones the wishlists repo into a shared workspace, then lints it
   workspaces:
     - name: pipeline-workspace
       description: Shared PVC (see .tekton/workspace.yaml) that holds the cloned source
@@ -40,3 +40,13 @@ spec:
           value: ""
         - name: DELETE_EXISTING
           value: "true"
+
+    # Runs after clone, in parallel with the unit tests
+    - name: lint
+      runAfter:
+        - clone
+      taskRef:
+        name: lint
+      workspaces:
+        - name: source
+          workspace: pipeline-workspace
