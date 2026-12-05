@@ -5,7 +5,7 @@ kind: Pipeline
 metadata:
   name: cd-pipeline
 spec:
-  description: Clones the source, runs lint and unit tests, then builds and pushes the image
+  description: Clones the source, runs lint and unit tests, builds and pushes the image, then deploys it
   workspaces:
     - name: pipeline-workspace
       description: Shared PVC (see .tekton/workspace.yaml) that holds the cloned source
@@ -27,6 +27,9 @@ spec:
     - name: IMAGE_DIGEST
       description: Digest of the image pushed by the build task
       value: $(tasks.build.results.IMAGE_DIGEST)
+    - name: APP_URL
+      description: HTTPS URL of the deployed service
+      value: $(tasks.deploy.results.URL)
   tasks:
     - name: clone
       taskRef:
@@ -99,3 +102,17 @@ spec:
           value: "true"
         - name: SKIP_PUSH
           value: "false"
+
+    - name: deploy
+      runAfter:
+        - build
+      taskRef:
+        name: deploy
+      workspaces:
+        - name: source
+          workspace: pipeline-workspace
+      params:
+        - name: IMAGE
+          value: $(params.IMAGE)
+        - name: IMAGE_DIGEST
+          value: $(tasks.build.results.IMAGE_DIGEST)

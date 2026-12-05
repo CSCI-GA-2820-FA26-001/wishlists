@@ -113,3 +113,68 @@ spec:
 
         echo "***** Running unit tests *****"
         exec pytest --pspec --cov=service --cov-fail-under=95 --disable-warnings -p no:cacheprovider
+---
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: deploy
+spec:
+  description: Deploys the image built by the pipeline to OpenShift and checks /health through the Route
+  workspaces:
+    - name: source
+      description: Workspace that holds the cloned repository (for openshift/deployment.yaml)
+      readOnly: true
+  params:
+    - name: IMAGE
+      type: string
+      description: Image reference pushed by the build task, including its tag
+    - name: IMAGE_DIGEST
+      type: string
+      description: Digest of the pushed image, so the Deployment runs exactly this build
+  results:
+    - name: URL
+      description: HTTPS URL of the deployed service (used by the BDD task)
+  steps:
+    - name: deploy
+      image: image-registry.openshift-image-registry.svc:5000/openshift/cli:latest
+      workingDir: $(workspaces.source.path)
+      env:
+        - name: IMAGE
+          value: $(params.IMAGE)
+        - name: IMAGE_DIGEST
+          value: $(params.IMAGE_DIGEST)
+        - name: NAMESPACE
+          value: $(context.taskRun.namespace)
+      script: |
+        #!/bin/bash
+        set -euo pipefail
+
+        # The database from openshift/README.md must already exist
+        if ! oc get secret wishlists-postgres-secret > /dev/null 2>&1; then
+          echo "Secret wishlists-postgres-secret not found. Deploy PostgreSQL first (see openshift/README.md)."
+          exit 1
+        fi
+
+        # Make sure PostgreSQL is running (the Sandbox scales idle workloads down to zero)
+        echo "***** Applying openshift/postgres.yaml *****"
+        oc apply -f openshift/postgres.yaml
+        oc scale statefulset/wishlists-postgres --replicas=1
+        oc rollout status statefulset/wishlists-postgres --timeout=300s
+
+        IMAGE_TAG="${IMAGE##*:}"
+        IMAGE_REPO="${IMAGE%:*}"
+
+        echo "***** Applying openshift/deployment.yaml (tag ${IMAGE_TAG}) *****"
+        oc process --local -f openshift/deployment.yaml \
+          -p NAMESPACE="${NAMESPACE}" -p IMAGE_TAG="${IMAGE_TAG}" | oc apply -f -
+
+        # Pin the exact image that was just built, so a reused tag (e.g. latest) still rolls out
+        echo "***** Deploying ${IMAGE_REPO}@${IMAGE_DIGEST} *****"
+        oc set image deployment/wishlists wishlists="${IMAGE_REPO}@${IMAGE_DIGEST}"
+        oc rollout status deployment/wishlists --timeout=300s
+
+        URL="https://$(oc get route wishlists -o jsonpath='{.spec.host}')"
+        echo "***** Checking ${URL}/health *****"
+        curl --fail --silent --show-error --retry 10 --retry-delay 3 --retry-all-errors "${URL}/health"
+        echo
+        printf '%s' "${URL}" > "$(results.URL.path)"
