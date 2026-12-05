@@ -457,10 +457,37 @@ The registry digest must match `IMAGE_DIGEST`. If lint or unit tests fail, the
 PipelineRun must fail and the build task must not run. Building the image does
 not deploy it; deployment and BDD are later pipeline tasks.
 
+### Run the pipeline on every push to master
+
+`.tekton/events/` starts `cd-pipeline` automatically when a commit is pushed to `master` (for example when a PR is merged):
+
+| File | What it does |
+|------|--------------|
+| `event_listener.yaml` | `cd-listener` receives the GitHub webhook and ignores everything except pushes to `master` |
+| `trigger_binding.yaml` | Reads the repository URL and the pushed commit from the event |
+| `trigger_template.yaml` | Starts `cd-pipeline` for that commit, using `pipeline-pvc` and tagging the image with the commit |
+| `route.yaml` | Exposes the listener so GitHub can reach it |
+
+Create them after the pipeline, then print the webhook URL:
+
+```bash
+oc apply -f .tekton/events/
+oc get route cd-listener -o jsonpath='https://{.spec.host}{"\n"}'
+```
+
+In GitHub, open **Settings → Webhooks → Add webhook** and set:
+
+- **Payload URL**: the URL printed above
+- **Content type**: `application/json`
+- **Which events**: Just the push event
+
+Merge a PR into `master` and a new run appears in `tkn pipelinerun list`.
+
 ## Project Structure
 
 ```text
 .tekton/                   - Tekton CD pipeline for OpenShift
+├── events/                - GitHub webhook trigger (EventListener, TriggerBinding, TriggerTemplate, Route)
 ├── pipeline.yaml          - cd-pipeline and its tasks
 ├── tasks.yaml             - custom Tasks used by the pipeline (lint, unit-test)
 └── workspace.yaml         - shared PVC workspace for the pipeline
