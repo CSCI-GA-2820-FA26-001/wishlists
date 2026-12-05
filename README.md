@@ -423,10 +423,37 @@ Add `-p GIT_REF=<branch>` to clone a different branch. The `clone` task uses the
 | `clone` | - | Clones the repo into the shared workspace |
 | `lint` | `clone` | Runs the same flake8 and pylint checks as CI (custom Task in `tasks.yaml`) |
 
+### Run the pipeline on every push to master
+
+`.tekton/events/` starts `cd-pipeline` automatically when a commit is pushed to `master` (for example when a PR is merged):
+
+| File | What it does |
+|------|--------------|
+| `event_listener.yaml` | `cd-listener` receives the GitHub webhook and ignores everything except pushes to `master` |
+| `trigger_binding.yaml` | Reads the repository URL and the pushed commit from the event |
+| `trigger_template.yaml` | Starts `cd-pipeline` for that commit, using `pipeline-pvc` and tagging the image with the commit |
+| `route.yaml` | Exposes the listener so GitHub can reach it |
+
+Create them after the pipeline, then print the webhook URL:
+
+```bash
+oc apply -f .tekton/events/
+oc get route cd-listener -o jsonpath='https://{.spec.host}{"\n"}'
+```
+
+In GitHub, open **Settings → Webhooks → Add webhook** and set:
+
+- **Payload URL**: the URL printed above
+- **Content type**: `application/json`
+- **Which events**: Just the push event
+
+Merge a PR into `master` and a new run appears in `tkn pipelinerun list`.
+
 ## Project Structure
 
 ```text
 .tekton/                   - Tekton CD pipeline for OpenShift
+├── events/                - GitHub webhook trigger (EventListener, TriggerBinding, TriggerTemplate, Route)
 ├── pipeline.yaml          - cd-pipeline and its tasks
 ├── tasks.yaml             - custom Tasks used by the pipeline (lint)
 └── workspace.yaml         - shared PVC workspace for the pipeline

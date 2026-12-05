@@ -1,0 +1,20 @@
+# Receives GitHub webhooks and starts cd-pipeline for pushes to master.
+# Other events (ping, pull_request, ...) and pushes to other branches are ignored.
+apiVersion: triggers.tekton.dev/v1beta1
+kind: EventListener
+metadata:
+  name: cd-listener
+spec:
+  serviceAccountName: pipeline
+  triggers:
+    - name: push-to-master
+      interceptors:
+        - ref:
+            name: cel
+          params:
+            - name: filter
+              value: header.match('X-GitHub-Event', 'push') && body.ref == 'refs/heads/master'
+      bindings:
+        - ref: cd-binding
+      template:
+        ref: cd-template

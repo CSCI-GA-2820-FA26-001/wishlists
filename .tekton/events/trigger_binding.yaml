@@ -1,0 +1,11 @@
+# Reads the repository URL and the pushed commit from a GitHub push event.
+apiVersion: triggers.tekton.dev/v1beta1
+kind: TriggerBinding
+metadata:
+  name: cd-binding
+spec:
+  params:
+    - name: repository
+      value: $(body.repository.clone_url)
+    - name: revision
+      value: $(body.after)

@@ -1,0 +1,15 @@
+# Exposes the EventListener so the GitHub webhook can reach it.
+# Tekton names the listener's Service el-<EventListener name>.
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: cd-listener
+spec:
+  to:
+    kind: Service
+    name: el-cd-listener
+  port:
+    targetPort: http-listener
+  tls:
+    termination: edge
+    insecureEdgeTerminationPolicy: Redirect
