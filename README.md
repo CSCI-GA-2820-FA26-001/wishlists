@@ -63,6 +63,16 @@ The REST API is served by [Flask-RESTX](https://flask-restx.readthedocs.io/) und
 | `PUT`    | `/api/wishlists/<id>/items/<item_id>` | Update a product in a wishlist            | `200 OK`         |
 | `DELETE` | `/api/wishlists/<id>/items/<item_id>` | Delete a product from a wishlist          | `204 No Content` |
 
+### API documentation (Swagger)
+
+With the service running, open [http://localhost:8080/apidocs/](http://localhost:8080/apidocs/) for interactive documentation. The machine-readable spec is at `/api/swagger.json`.
+
+- Every endpoint lists its description, parameters, and success and error responses.
+- The **Models** section shows the request and response bodies: `WishlistCreate`, `WishlistModel`, `ItemCreate`, `ItemUpdate` (the same fields, with `quantity` required), `ItemModel`, and `Error` (the JSON body of every 4xx response).
+- To call the API from the page, expand an endpoint, click **Try it out**, fill in the parameters or body, then click **Execute**. The page shows the request URL, the response code and the response body.
+
+`tests/test_swagger.py` fails if an endpoint is added without a description or without its response codes.
+
 ### Health check
 
 `GET /health` returns `200 OK` with `Content-Type: application/json` and the JSON body `{"status":"OK"}` when the service is responding.
@@ -461,7 +471,8 @@ tests/                     - test suites
 ├── test_wishlist_clear.py - Wishlist clear action API tests
 ├── test_item.py           - Item model tests
 ├── test_item_query.py     - product_id filter API tests
-└── test_routes.py         - REST API tests
+├── test_routes.py         - REST API tests
+└── test_swagger.py        - Swagger documentation tests
 ```
 
 ## License

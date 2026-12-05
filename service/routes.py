@@ -68,12 +68,29 @@ api = Api(
 ######################################################################
 # Swagger models
 ######################################################################
+# The constraints below document the rules the models enforce; they do not add validation
 item_create_model = api.model(
     "ItemCreate",
     {
-        "product_id": fields.Integer(required=True, description="The product to save"),
-        "quantity": fields.Integer(required=False, description="How many to save; defaults to 1 when adding an item"),
-        "note": fields.String(required=False, description="An optional note of up to 256 characters"),
+        "product_id": fields.Integer(required=True, description="The product to save", example=101),
+        "quantity": fields.Integer(
+            required=False,
+            min=1,
+            description="How many to save (at least 1). Defaults to 1 when omitted",
+            example=2,
+        ),
+        "note": fields.String(
+            required=False, max_length=256, description="An optional note of up to 256 characters", example="Size M"
+        ),
+    },
+)
+
+# Updating an item replaces all of its fields, so quantity has no default there
+item_update_model = api.model(
+    "ItemUpdate",
+    {
+        **item_create_model,
+        "quantity": fields.Integer(required=True, min=1, description="How many to save (at least 1)", example=2),
     },
 )
 
@@ -89,9 +106,21 @@ item_model = api.inherit(
 wishlist_create_model = api.model(
     "WishlistCreate",
     {
-        "name": fields.String(required=True, description="The name of the Wishlist"),
-        "customer_id": fields.Integer(required=True, description="The id of the customer who owns the Wishlist"),
-        "note": fields.String(required=False, description="An optional note of up to 256 characters"),
+        "name": fields.String(
+            required=True,
+            min_length=1,
+            max_length=64,
+            description="The name of the Wishlist, unique per customer",
+            example="Birthday",
+        ),
+        "customer_id": fields.Integer(
+            required=True,
+            description="The id of the customer who owns the Wishlist. It cannot be changed by an update",
+            example=1,
+        ),
+        "note": fields.String(
+            required=False, max_length=256, description="An optional note of up to 256 characters", example="Party supplies"
+        ),
     },
 )
 
@@ -103,6 +132,24 @@ wishlist_model = api.inherit(
         "items": fields.List(fields.Nested(item_model), readonly=True, description="The products saved in the Wishlist"),
     },
 )
+
+# Body of every JSON error response (see service/common/error_handlers.py)
+error_model = api.model(
+    "Error",
+    {
+        "status": fields.Integer(description="The HTTP status code (the same as the response code)"),
+        "error": fields.String(description="The name of the error, e.g. Not Found"),
+        "message": fields.String(description="What went wrong"),
+    },
+)
+
+# Descriptions of the error responses shared by several endpoints
+BAD_DATA = "The data is not valid"
+BAD_QUERY = "The query string is not valid"
+NOT_JSON = "The request body is not JSON (Content-Type must be application/json)"
+WISHLIST_NOT_FOUND = "The Wishlist was not found"
+ITEM_NOT_FOUND = "The Wishlist or the Item was not found"
+NAME_TAKEN = "The customer already has a Wishlist with this name"
 
 # Query string arguments, used for the Swagger docs (WishListQuery and ItemQuery validate them)
 wishlist_args = reqparse.RequestParser()
@@ -158,6 +205,7 @@ class WishlistResource(Resource):
     # RETRIEVE A WISHLIST
     # ------------------------------------------------------------------
     @api.doc("get_wishlist")
+    @api.response(404, WISHLIST_NOT_FOUND, error_model)
     @api.marshal_with(wishlist_model)
     def get(self, wishlist_id):
         """
@@ -174,13 +222,18 @@ class WishlistResource(Resource):
     # UPDATE AN EXISTING WISHLIST
     # ------------------------------------------------------------------
     @api.doc("update_wishlist")
+    @api.response(400, BAD_DATA + ", or customer_id is not the current owner", error_model)
+    @api.response(404, WISHLIST_NOT_FOUND, error_model)
+    @api.response(409, NAME_TAKEN, error_model)
+    @api.response(415, NOT_JSON, error_model)
     @api.expect(wishlist_create_model)
     @api.marshal_with(wishlist_model)
     def put(self, wishlist_id):
         """
         Update a Wishlist
 
-        This endpoint will update the name and note of a Wishlist
+        This endpoint will update the name and note of a Wishlist.
+        The customer_id in the body must match the current owner.
         """
         app.logger.info("Request to update Wishlist with id %s", wishlist_id)
         wishlist = find_wishlist_or_404(wishlist_id)
@@ -234,6 +287,7 @@ class WishlistCollection(Resource):
     # LIST ALL WISHLISTS
     # ------------------------------------------------------------------
     @api.doc("list_wishlists")
+    @api.response(400, BAD_QUERY, error_model)
     @api.expect(wishlist_args)
     @api.marshal_list_with(wishlist_model)
     def get(self):
@@ -254,6 +308,9 @@ class WishlistCollection(Resource):
     # ADD A NEW WISHLIST
     # ------------------------------------------------------------------
     @api.doc("create_wishlist")
+    @api.response(400, BAD_DATA, error_model)
+    @api.response(409, NAME_TAKEN, error_model)
+    @api.response(415, NOT_JSON, error_model)
     @api.expect(wishlist_create_model)
     @api.marshal_with(wishlist_model, code=201)
     def post(self):
@@ -285,9 +342,14 @@ class ClearResource(Resource):
     """Clear action on a Wishlist"""
 
     @api.doc("clear_wishlist")
+    @api.response(404, WISHLIST_NOT_FOUND, error_model)
     @api.marshal_with(wishlist_model)
     def put(self, wishlist_id):
-        """Clear all items while keeping the Wishlist"""
+        """
+        Clear all items from a Wishlist
+
+        This action removes every item but keeps the Wishlist, and returns it with an empty items list
+        """
         app.logger.info("Request to clear Wishlist with id %s", wishlist_id)
         wishlist = find_wishlist_or_404(wishlist_id)
         wishlist.clear_items()
@@ -315,6 +377,7 @@ class ItemResource(Resource):
     # RETRIEVE AN ITEM FROM A WISHLIST
     # ------------------------------------------------------------------
     @api.doc("get_wishlist_item")
+    @api.response(404, ITEM_NOT_FOUND, error_model)
     @api.marshal_with(item_model)
     def get(self, wishlist_id, item_id):
         """
@@ -332,10 +395,17 @@ class ItemResource(Resource):
     # UPDATE AN ITEM IN A WISHLIST
     # ------------------------------------------------------------------
     @api.doc("update_wishlist_item")
-    @api.expect(item_create_model)
+    @api.response(400, BAD_DATA, error_model)
+    @api.response(404, ITEM_NOT_FOUND, error_model)
+    @api.response(415, NOT_JSON, error_model)
+    @api.expect(item_update_model)
     @api.marshal_with(item_model)
     def put(self, wishlist_id, item_id):
-        """Update an existing wishlist item and return its JSON"""
+        """
+        Update a product in a Wishlist
+
+        This endpoint replaces the product_id, quantity and note of the item. quantity is required.
+        """
         app.logger.info("Request to update item %s in wishlist %s", item_id, wishlist_id)
 
         # Require the parent to exist and prevent updates to an item from another wishlist.
@@ -360,7 +430,11 @@ class ItemResource(Resource):
     @api.doc("delete_wishlist_item")
     @api.response(204, "Item deleted")
     def delete(self, wishlist_id, item_id):
-        """Delete an item from a wishlist and return an empty 204 response"""
+        """
+        Delete a product from a Wishlist
+
+        This endpoint deletes the item and returns 204 No Content whether or not it existed
+        """
         app.logger.info("Request to delete item %s from wishlist %s", item_id, wishlist_id)
 
         # Match both IDs so an item belonging to another wishlist cannot be deleted.
@@ -386,10 +460,16 @@ class ItemCollection(Resource):
     # LIST ALL ITEMS IN A WISHLIST
     # ------------------------------------------------------------------
     @api.doc("list_wishlist_items")
+    @api.response(400, BAD_QUERY, error_model)
+    @api.response(404, WISHLIST_NOT_FOUND, error_model)
     @api.expect(item_args)
     @api.marshal_list_with(item_model)
     def get(self, wishlist_id):
-        """Returns the Items in a Wishlist, optionally filtered by product_id"""
+        """
+        List the products in a Wishlist, optionally filtered by product_id
+
+        This endpoint returns the matching items, ordered by id, as a JSON array
+        """
         app.logger.info("Request for Items in Wishlist with id: %s", wishlist_id)
         wishlist = find_wishlist_or_404(wishlist_id)
         query = ItemQuery().deserialize(request.args.to_dict(flat=False))
@@ -401,6 +481,9 @@ class ItemCollection(Resource):
     # ADD AN ITEM TO A WISHLIST
     # ------------------------------------------------------------------
     @api.doc("create_wishlist_item")
+    @api.response(400, BAD_DATA, error_model)
+    @api.response(404, WISHLIST_NOT_FOUND, error_model)
+    @api.response(415, NOT_JSON, error_model)
     @api.expect(item_create_model)
     @api.marshal_with(item_model, code=201)
     def post(self, wishlist_id):
