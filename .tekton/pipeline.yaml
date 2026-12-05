@@ -5,7 +5,7 @@ kind: Pipeline
 metadata:
   name: cd-pipeline
 spec:
-  description: Clones the wishlists repo, then runs lint and unit tests in parallel
+  description: Clones the source, runs lint and unit tests, then builds and pushes the image
   workspaces:
     - name: pipeline-workspace
       description: Shared PVC (see .tekton/workspace.yaml) that holds the cloned source
@@ -17,6 +17,16 @@ spec:
       type: string
       description: Branch, tag, or commit to check out
       default: master
+    - name: IMAGE
+      type: string
+      description: Fully qualified destination image, including its tag
+  results:
+    - name: IMAGE_URL
+      description: Image reference pushed by the build task
+      value: $(tasks.build.results.IMAGE_URL)
+    - name: IMAGE_DIGEST
+      description: Digest of the image pushed by the build task
+      value: $(tasks.build.results.IMAGE_DIGEST)
   tasks:
     - name: clone
       taskRef:
@@ -59,3 +69,33 @@ spec:
       workspaces:
         - name: source
           workspace: pipeline-workspace
+
+    - name: build
+      runAfter:
+        - lint
+        - unit-test
+      taskRef:
+        resolver: cluster
+        params:
+          - name: kind
+            value: task
+          - name: name
+            value: buildah
+          - name: namespace
+            value: openshift-pipelines
+      workspaces:
+        - name: source
+          workspace: pipeline-workspace
+      params:
+        - name: IMAGE
+          value: $(params.IMAGE)
+        - name: DOCKERFILE
+          value: ./Dockerfile
+        - name: CONTEXT
+          value: .
+        - name: STORAGE_DRIVER
+          value: vfs
+        - name: TLS_VERIFY
+          value: "true"
+        - name: SKIP_PUSH
+          value: "false"
