@@ -94,6 +94,7 @@ class TestSwaggerDocs(TestCase):
             "WishlistCreate": {"name", "customer_id", "note"},
             "WishlistModel": {"name", "customer_id", "note", "id", "items"},
             "ItemCreate": {"product_id", "quantity", "note"},
+            "ItemUpdate": {"product_id", "quantity", "note"},
             "ItemModel": {"product_id", "quantity", "note", "id", "wishlist_id"},
             "Error": {"status", "error", "message"},
         }
@@ -118,12 +119,30 @@ class TestSwaggerDocs(TestCase):
         definitions = self.spec["definitions"]
         wishlist = definitions["WishlistCreate"]
         item = definitions["ItemCreate"]
+        item_update = definitions["ItemUpdate"]
         self.assertEqual(set(wishlist["required"]), {"name", "customer_id"})
         self.assertEqual(set(item["required"]), {"product_id"})
+        self.assertEqual(set(item_update["required"]), {"product_id", "quantity"})
         self.assertEqual(wishlist["properties"]["name"]["maxLength"], 64)
         self.assertEqual(wishlist["properties"]["note"]["maxLength"], 256)
-        self.assertEqual(item["properties"]["note"]["maxLength"], 256)
-        self.assertEqual(item["properties"]["quantity"]["minimum"], 1)
+        for model in (item, item_update):
+            self.assertEqual(model["properties"]["note"]["maxLength"], 256)
+            self.assertEqual(model["properties"]["quantity"]["minimum"], 1)
+
+    def test_request_bodies_use_the_right_model(self):
+        """It should require quantity when updating an item but not when adding one"""
+        expected = {
+            ("post", "/wishlists"): "WishlistCreate",
+            ("put", "/wishlists/{wishlist_id}"): "WishlistCreate",
+            ("post", "/wishlists/{wishlist_id}/items"): "ItemCreate",
+            ("put", "/wishlists/{wishlist_id}/items/{item_id}"): "ItemUpdate",
+        }
+        for (method, path), model in expected.items():
+            with self.subTest(operation=f"{method.upper()} {path}"):
+                parameters = self.spec["paths"][path][method]["parameters"]
+                body = [p for p in parameters if p["in"] == "body"]
+                self.assertEqual(len(body), 1)
+                self.assertEqual(body[0]["schema"]["$ref"], f"#/definitions/{model}")
 
     def test_query_parameters(self):
         """It should document the customer_id and product_id query filters"""

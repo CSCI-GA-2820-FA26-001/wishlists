@@ -76,12 +76,21 @@ item_create_model = api.model(
         "quantity": fields.Integer(
             required=False,
             min=1,
-            description="How many to save (at least 1). Defaults to 1 when adding an item; required when updating one",
+            description="How many to save (at least 1). Defaults to 1 when omitted",
             example=2,
         ),
         "note": fields.String(
             required=False, max_length=256, description="An optional note of up to 256 characters", example="Size M"
         ),
+    },
+)
+
+# Updating an item replaces all of its fields, so quantity has no default there
+item_update_model = api.model(
+    "ItemUpdate",
+    {
+        **item_create_model,
+        "quantity": fields.Integer(required=True, min=1, description="How many to save (at least 1)", example=2),
     },
 )
 
@@ -389,7 +398,7 @@ class ItemResource(Resource):
     @api.response(400, BAD_DATA, error_model)
     @api.response(404, ITEM_NOT_FOUND, error_model)
     @api.response(415, NOT_JSON, error_model)
-    @api.expect(item_create_model)
+    @api.expect(item_update_model)
     @api.marshal_with(item_model)
     def put(self, wishlist_id, item_id):
         """
