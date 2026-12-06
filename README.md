@@ -476,6 +476,29 @@ Deployment at the exact image digest from the build, waits for the rollout, chec
 Deployment still runs that digest, and fails unless `GET <route>/health` returns exactly 200. The Route URL is exposed as the `APP_URL`
 PipelineRun result.
 
+### Add browser acceptance tests after deployment
+
+The `bdd-test` Task needs an isolated deployment and a disposable PostgreSQL
+database. The wishlist scenarios delete all existing wishlists before seeding
+fixtures. Point the task only at a Route backed by disposable test data.
+
+Once the deploy task from Story #79 ships and targets that isolated deployment,
+add this entry to `spec.tasks` in `.tekton/pipeline.yaml`:
+
+```yaml
+- name: bdd-test
+  runAfter:
+    - deploy
+  taskRef:
+    name: bdd-test
+  workspaces:
+    - name: source
+      workspace: pipeline-workspace
+  params:
+    - name: BASE_URL
+      value: $(tasks.deploy.results.URL)
+```
+
 ### Run the pipeline on every push to master
 
 `.tekton/events/` starts `cd-pipeline` automatically when a commit is pushed to `master` (for example when a PR is merged):
