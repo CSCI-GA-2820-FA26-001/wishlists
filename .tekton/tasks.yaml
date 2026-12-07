@@ -173,8 +173,30 @@ spec:
         oc set image deployment/wishlists wishlists="${IMAGE_REPO}@${IMAGE_DIGEST}"
         oc rollout status deployment/wishlists --timeout=300s
 
+        # Make sure the Deployment still runs this build (another PipelineRun may have deployed since)
+        EXPECTED_IMAGE="${IMAGE_REPO}@${IMAGE_DIGEST}"
+        DEPLOYED_IMAGE="$(oc get deployment wishlists -o jsonpath='{.spec.template.spec.containers[?(@.name=="wishlists")].image}')"
+        if [ "${DEPLOYED_IMAGE}" != "${EXPECTED_IMAGE}" ]; then
+          echo "Deployment runs ${DEPLOYED_IMAGE}, expected ${EXPECTED_IMAGE}"
+          exit 1
+        fi
+        echo "Deployment runs ${EXPECTED_IMAGE}"
+
+        # Require exactly HTTP 200 (curl --fail would also accept a 3xx redirect)
         URL="https://$(oc get route wishlists -o jsonpath='{.spec.host}')"
-        echo "***** Checking ${URL}/health *****"
-        curl --fail --silent --show-error --retry 10 --retry-delay 3 --retry-all-errors "${URL}/health"
-        echo
+        echo "***** Checking ${URL}/health returns 200 *****"
+        for attempt in {1..20}; do
+          CODE="$(curl --silent --output /dev/null --write-out '%{http_code}' "${URL}/health" || true)"
+          if [ "${CODE}" = "200" ]; then
+            curl --silent "${URL}/health"
+            echo
+            break
+          fi
+          if [ "${attempt}" -eq 20 ]; then
+            echo "/health returned ${CODE}, expected 200"
+            exit 1
+          fi
+          echo "Attempt ${attempt}: /health returned ${CODE}, retrying in 3 seconds..."
+          sleep 3
+        done
         printf '%s' "${URL}" > "$(results.URL.path)"

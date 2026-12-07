@@ -462,8 +462,8 @@ The `deploy` task needs the database Secret from
 [openshift/README.md](openshift/README.md) (step 2) to exist in the namespace.
 It applies `openshift/postgres.yaml` and scales PostgreSQL back up if the Sandbox
 idled it, then applies `openshift/deployment.yaml` (Deployment, Service and Route), points the
-Deployment at the exact image digest from the build, waits for the rollout, and fails
-unless `GET <route>/health` returns 200. The Route URL is exposed as the `APP_URL`
+Deployment at the exact image digest from the build, waits for the rollout, checks the
+Deployment still runs that digest, and fails unless `GET <route>/health` returns exactly 200. The Route URL is exposed as the `APP_URL`
 PipelineRun result.
 
 ### Run the pipeline on every push to master
