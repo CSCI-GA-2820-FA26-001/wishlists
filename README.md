@@ -454,6 +454,7 @@ with the `vfs` storage driver, TLS verification enabled, and image push enabled.
 | `lint` | `clone` | Runs the same flake8 and pylint checks as CI |
 | `unit-test` | `clone` | Runs pytest against pod-local PostgreSQL with at least 95% coverage |
 | `build` | `lint`, `unit-test` | Builds and pushes the image using the installed Buildah Task |
+| `deploy` | `build` | Deploys that image with `openshift/deployment.yaml`, waits for the rollout and checks `/health` through the Route |
 
 The PipelineRun exposes `IMAGE_URL` and `IMAGE_DIGEST` from Buildah. After a
 successful run, record these results and verify the registry reference:
@@ -465,7 +466,15 @@ oc get istag "wishlists:$IMAGE_TAG" -o jsonpath='{.image.dockerImageReference}{"
 
 The registry digest must match `IMAGE_DIGEST`. If lint or unit tests fail, the
 PipelineRun must fail and the build task must not run. Building the image does
-not deploy it; deployment and BDD are later pipeline tasks.
+not deploy it; the `deploy` task does.
+
+The `deploy` task needs the database Secret from
+[openshift/README.md](openshift/README.md) (step 2) to exist in the namespace.
+It applies `openshift/postgres.yaml` and scales PostgreSQL back up if the Sandbox
+idled it, then applies `openshift/deployment.yaml` (Deployment, Service and Route), points the
+Deployment at the exact image digest from the build, waits for the rollout, checks the
+Deployment still runs that digest, and fails unless `GET <route>/health` returns exactly 200. The Route URL is exposed as the `APP_URL`
+PipelineRun result.
 
 ### Run the pipeline on every push to master
 
