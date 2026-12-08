@@ -494,9 +494,10 @@ starting another run or merging the next PR that will trigger one.
 
 ### Run the pipeline on every push to master
 
-Once a GitHub repository Admin configures the webhook, `.tekton/events/` starts
-`cd-pipeline` on pushes to `master`, including PR merges. Webhook configuration is
-pending Admin action.
+A GitHub webhook calls `.tekton/events/`, which starts `cd-pipeline` on every push
+to `master`, including PR merges. The webhook points at the `cd-listener` Route in
+the team cluster (the `ll6080-dev` Sandbox project), where the pipeline deploys the
+team app.
 
 | File | What it does |
 |------|--------------|
@@ -512,13 +513,15 @@ oc apply -f .tekton/events/
 oc get route cd-listener -o jsonpath='https://{.spec.host}{"\n"}'
 ```
 
-In GitHub, open **Settings → Webhooks → Add webhook** and set:
+A repository Admin then opens **Settings → Webhooks → Add webhook** in GitHub and sets:
 
 - **Payload URL**: the URL printed above
 - **Content type**: `application/json`
 - **Which events**: Just the push event
 
-Merge a PR into `master` and a new run appears in `tkn pipelinerun list`.
+GitHub sends a `ping` first; **Recent Deliveries** should show it with a 202, and it
+does not start a run. After that, merging a PR into `master` starts a new run in
+`tkn pipelinerun list`.
 
 ## Project Structure
 
