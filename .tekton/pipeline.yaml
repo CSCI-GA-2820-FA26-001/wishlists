@@ -5,7 +5,7 @@ kind: Pipeline
 metadata:
   name: cd-pipeline
 spec:
-  description: Clones the source, runs lint and unit tests, builds and pushes the image, then deploys it
+  description: Clones the source, runs lint and unit tests, builds and pushes the image, deploys it, and runs browser acceptance tests
   workspaces:
     - name: pipeline-workspace
       description: Shared PVC (see .tekton/workspace.yaml) that holds the cloned source
@@ -116,3 +116,14 @@ spec:
           value: $(params.IMAGE)
         - name: IMAGE_DIGEST
           value: $(tasks.build.results.IMAGE_DIGEST)
+
+    - name: bdd-test
+      runAfter: [deploy]
+      taskRef:
+        name: bdd-test
+      workspaces:
+        - name: source
+          workspace: pipeline-workspace
+      params:
+        - name: BASE_URL
+          value: $(tasks.deploy.results.URL)

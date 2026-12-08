@@ -403,18 +403,20 @@ the `Background` with `name` and `customer_id` columns and an optional `note`.
 Like the lab, this step deletes all existing wishlists and then creates the
 table's rows through the REST API, so every scenario starts from the same data.
 Run Behave against a test or development instance, never a database with real data. Perform scenario actions and assertions through Selenium and
-the Admin UI. The Tekton BDD task will run the feature scenarios after deployment.
+the Admin UI. The Tekton BDD task runs the feature scenarios after deployment.
 
 ## CD Pipeline (Tekton)
 
 The pipeline clones the source into a shared workspace, runs lint and unit tests
-in parallel, then builds and pushes the service image after both checks pass.
+in parallel, then builds, pushes, and deploys the service image after both checks pass.
+It runs browser acceptance tests against the deployed Route.
 The build uses OpenShift's installed `buildah` Task through the cluster resolver.
 Its `source` workspace is the same `pipeline-workspace` used by clone and the checks.
 
-Log in with `oc login` and select your Sandbox project with `oc project PROJECT_NAME`
-(replace `PROJECT_NAME` with your namespace). Then create the workspace, the
-custom tasks, the image stream, and the pipeline:
+Log in with `oc login` and select a Sandbox project with `oc project PROJECT_NAME`
+(replace `PROJECT_NAME` with your namespace). For manual validation, use a project
+reserved for an isolated `wishlists` deployment and a disposable PostgreSQL database.
+Then create the workspace, the custom tasks, the image stream, and the pipeline:
 
 ```bash
 oc apply -f .tekton/workspace.yaml
@@ -455,6 +457,7 @@ with the `vfs` storage driver, TLS verification enabled, and image push enabled.
 | `unit-test` | `clone` | Runs pytest against pod-local PostgreSQL with at least 95% coverage |
 | `build` | `lint`, `unit-test` | Builds and pushes the image using the installed Buildah Task |
 | `deploy` | `build` | Deploys that image with `openshift/deployment.yaml`, waits for the rollout and checks `/health` through the Route |
+| `bdd-test` | `deploy` | Runs Behave with headless Chromium against the deployed Route |
 
 The PipelineRun exposes `IMAGE_URL` and `IMAGE_DIGEST` from Buildah. After a
 successful run, record these results and verify the registry reference:
@@ -476,9 +479,24 @@ Deployment at the exact image digest from the build, waits for the rollout, chec
 Deployment still runs that digest, and fails unless `GET <route>/health` returns exactly 200. The Route URL is exposed as the `APP_URL`
 PipelineRun result.
 
+### Browser acceptance tests after deployment
+
+After `deploy` succeeds, Tekton passes `$(tasks.deploy.results.URL)` to `bdd-test`
+as `BASE_URL`. The task runs Behave from the cloned source. Verify that the
+PipelineRun succeeds and that the `bdd-test` log shows all 8 scenarios and 90
+steps passing.
+
+The pipeline tests the `wishlists` app it deploys in the PipelineRun's project,
+including the team app when run in the team project. Each scenario deletes all
+existing wishlists before loading fixtures, so the project's app must use a
+disposable PostgreSQL database. Wait for the current PipelineRun to finish before
+starting another run or merging the next PR that will trigger one.
+
 ### Run the pipeline on every push to master
 
-`.tekton/events/` starts `cd-pipeline` automatically when a commit is pushed to `master` (for example when a PR is merged):
+Once a GitHub repository Admin configures the webhook, `.tekton/events/` starts
+`cd-pipeline` on pushes to `master`, including PR merges. Webhook configuration is
+pending Admin action.
 
 | File | What it does |
 |------|--------------|
@@ -508,7 +526,7 @@ Merge a PR into `master` and a new run appears in `tkn pipelinerun list`.
 .tekton/                   - Tekton CD pipeline for OpenShift
 ├── events/                - GitHub webhook trigger (EventListener, TriggerBinding, TriggerTemplate, Route)
 ├── pipeline.yaml          - cd-pipeline and its tasks
-├── tasks.yaml             - custom Tasks used by the pipeline (lint, unit-test)
+├── tasks.yaml             - custom Tasks (lint, unit-test, deploy, bdd-test)
 └── workspace.yaml         - shared PVC workspace for the pipeline
 
 Dockerfile                 - production image for the service

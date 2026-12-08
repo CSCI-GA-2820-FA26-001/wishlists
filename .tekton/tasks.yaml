@@ -200,3 +200,46 @@ spec:
           sleep 3
         done
         printf '%s' "${URL}" > "$(results.URL.path)"
+---
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: bdd-test
+spec:
+  description: Runs the browser acceptance tests against a deployment with disposable wishlist data
+  workspaces:
+    - name: source
+      description: Workspace that holds the cloned repository
+      readOnly: true
+  params:
+    - name: BASE_URL
+      type: string
+      description: Route URL of the deployed service backed by disposable test data
+  steps:
+    - name: behave
+      image: quay.io/rofrano/pipeline-selenium:sp26
+      workingDir: $(workspaces.source.path)
+      env:
+        - name: BASE_URL
+          value: $(params.BASE_URL)
+        - name: DRIVER
+          value: chrome
+        - name: CHROME_BINARY
+          value: /usr/bin/chromium
+        - name: CHROMEDRIVER
+          value: /usr/bin/chromedriver
+        - name: PYTHONDONTWRITEBYTECODE
+          value: "1"
+        - name: PIP_DISABLE_PIP_VERSION_CHECK
+          value: "1"
+      script: |
+        #!/bin/bash
+        set -euo pipefail
+        : "${BASE_URL:?Set BASE_URL to the deployed Route backed by disposable test data}"
+        HOME="$(mktemp -d)"
+        export HOME
+        export PATH="$HOME/.local/bin:$PATH"
+
+        pipenv requirements --dev --hash > "$HOME/requirements.txt"
+        python -m pip install --user --quiet --require-hashes -r "$HOME/requirements.txt"
+        exec python -m behave
